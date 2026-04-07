@@ -30,6 +30,7 @@ export const auth = betterAuth({
             });
             if (!res.ok) return null;
             const u = await res.json();
+            console.log(u);
             return {
               id: String(u.id),
               name: u.full_name || u.username,

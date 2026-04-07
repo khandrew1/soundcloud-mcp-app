@@ -1,4 +1,4 @@
-import { MCPServer, object, text, widget } from "mcp-use/server";
+import { MCPServer, object, text, widget, error } from "mcp-use/server";
 import { mcpAuthMcpUse } from "better-auth/plugins/mcp/client/adapters";
 import { oAuthDiscoveryMetadata } from "better-auth/plugins";
 import { z } from "zod";
@@ -164,17 +164,87 @@ server.tool(
   }
 );
 
+interface SoundCloudProfile {
+  id: number;
+  kind: string;
+  permalink: string;
+  username: string;
+  uri: string;
+  permalink_url: string;
+  avatar_url: string | null;
+  country: string | null;
+  full_name: string | null;
+  city: string | null;
+  description: string | null;
+  website: string | null;
+  website_title: string | null;
+  online: boolean;
+  track_count: number;
+  playlist_count: number;
+  followers_count: number;
+  followings_count: number;
+  likes_count: number;
+  comments_count: number;
+  reposts_count?: number;
+  public_likes_count?: number;
+  private_tracks_count?: number;
+  private_playlists_count?: number;
+}
+
 server.tool(
   {
     name: "get-me",
-    description: "Return the currently authenticated SoundCloud user's identity. Use this to verify auth is working.",
+    description: "Return the full SoundCloud profile of the currently authenticated user, including username, bio, follower/following counts, track counts, and more.",
   },
   async (_args, ctx) => {
+    const tokenData = await auth.api.getAccessToken({
+      body: {
+        providerId: "soundcloud",
+        userId: ctx.auth.user.userId,
+      },
+    });
+
+    if (!tokenData?.accessToken) {
+      return error("No SoundCloud access token found for this user. Please re-authenticate.");
+    }
+
+    const res = await fetch("https://api.soundcloud.com/me", {
+      headers: {
+        Authorization: `OAuth ${tokenData.accessToken}`,
+        Accept: "application/json; charset=utf-8",
+      },
+    });
+
+    if (!res.ok) {
+      const status = res.status;
+      if (status === 401) {
+        return error("SoundCloud token is expired or invalid. Please re-authenticate.");
+      }
+      return error(`SoundCloud API error: ${status} ${res.statusText}`);
+    }
+
+    const profile = await res.json() as SoundCloudProfile;
+
     return object({
-      userId: ctx.auth.user.userId,
-      name: ctx.auth.user.name,
-      email: ctx.auth.user.email,
-      picture: ctx.auth.user.picture,
+      id: profile.id,
+      username: profile.username,
+      full_name: profile.full_name,
+      permalink: profile.permalink,
+      permalink_url: profile.permalink_url,
+      avatar_url: profile.avatar_url,
+      country: profile.country,
+      city: profile.city,
+      description: profile.description,
+      website: profile.website,
+      website_title: profile.website_title,
+      online: profile.online,
+      followers_count: profile.followers_count,
+      followings_count: profile.followings_count,
+      track_count: profile.track_count,
+      playlist_count: profile.playlist_count,
+      likes_count: profile.likes_count,
+      comments_count: profile.comments_count,
+      reposts_count: profile.reposts_count ?? null,
     });
   }
 );
