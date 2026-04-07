@@ -1,5 +1,8 @@
 import { MCPServer, object, text, widget } from "mcp-use/server";
+import { mcpAuthMcpUse } from "better-auth/plugins/mcp/client/adapters";
+import { oAuthDiscoveryMetadata } from "better-auth/plugins";
 import { z } from "zod";
+import { auth } from "./auth";
 
 const server = new MCPServer({
   name: "soundcloud-mcp-app",
@@ -16,6 +19,64 @@ const server = new MCPServer({
       sizes: ["512x512"],
     },
   ],
+  oauth: mcpAuthMcpUse({
+    authURL: `${process.env.BETTER_AUTH_URL || "http://localhost:3000"}/api/auth`,
+  }),
+});
+
+// Mount Better Auth handler on the mcp-use Hono server at /api/auth
+server.app.on(["POST", "GET"], "/api/auth/*", (c) => auth.handler(c.req.raw));
+
+// Serve OAuth authorization server metadata at both the base well-known path and the
+// RFC 8414 path variant (/.well-known/oauth-authorization-server/{issuer-path}).
+// The MCP Inspector constructs /.well-known/oauth-authorization-server/api/auth because
+// our issuer is http://localhost:3000/api/auth — without this route mcp-use's HTML
+// catch-all answers first and the inspector fails to parse it as JSON.
+const discoveryHandler = oAuthDiscoveryMetadata(auth);
+server.app.get("/.well-known/oauth-authorization-server", (c) => discoveryHandler(c.req.raw));
+server.app.get("/.well-known/oauth-authorization-server/*", (c) => discoveryHandler(c.req.raw));
+
+// Login page — Better Auth's MCP plugin redirects here when the user isn't signed in
+server.app.get("/login", (c) => {
+  const qs = new URL(c.req.url).search;
+  return c.html(`<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Sign in — SoundCloud MCP</title>
+  <style>
+    body { font-family: system-ui, sans-serif; display: flex; align-items: center; justify-content: center; min-height: 100vh; margin: 0; background: #f5f5f5; }
+    .card { background: white; border-radius: 12px; padding: 40px; text-align: center; box-shadow: 0 2px 12px rgba(0,0,0,.08); max-width: 340px; width: 100%; }
+    h1 { margin: 0 0 8px; font-size: 1.4rem; }
+    p { color: #666; margin: 0 0 28px; font-size: .9rem; }
+    button { background: #f50; color: white; border: none; border-radius: 8px; padding: 12px 28px; font-size: 1rem; font-weight: 600; cursor: pointer; width: 100%; }
+    button:hover { background: #e04800; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>SoundCloud MCP</h1>
+    <p>Sign in to authorise this MCP client.</p>
+    <button id="btn">Sign in with SoundCloud</button>
+  </div>
+  <script>
+    document.getElementById('btn').addEventListener('click', async () => {
+      const res = await fetch('/api/auth/sign-in/oauth2', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({
+          providerId: 'soundcloud',
+          callbackURL: ${JSON.stringify('/api/auth/oauth/authorize' + qs)},
+        }),
+      });
+      const data = await res.json();
+      if (data.url) location.href = data.url;
+    });
+  </script>
+</body>
+</html>`);
 });
 
 /**
@@ -99,6 +160,21 @@ server.tool(
         `${fruit} is a delicious fruit`,
         `Color: ${found?.color ?? "unknown"}`,
       ],
+    });
+  }
+);
+
+server.tool(
+  {
+    name: "get-me",
+    description: "Return the currently authenticated SoundCloud user's identity. Use this to verify auth is working.",
+  },
+  async (_args, ctx) => {
+    return object({
+      userId: ctx.auth.user.userId,
+      name: ctx.auth.user.name,
+      email: ctx.auth.user.email,
+      picture: ctx.auth.user.picture,
     });
   }
 );
