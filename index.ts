@@ -1,4 +1,4 @@
-import { MCPServer, object, text, widget, error } from "mcp-use/server";
+import { MCPServer, object, error } from "mcp-use/server";
 import { mcpAuthMcpUse } from "better-auth/plugins/mcp/client/adapters";
 import { oAuthDiscoveryMetadata } from "better-auth/plugins";
 import { z } from "zod";
@@ -79,88 +79,269 @@ server.app.get("/login", (c) => {
 </html>`);
 });
 
-/**
- * TOOL THAT RETURNS A WIDGET
- * The `widget` config tells mcp-use which widget component to render.
- * The `widget()` helper in the handler passes props to that component.
- * Docs: https://mcp-use.com/docs/typescript/server/mcp-apps
- */
+// ─── Types ────────────────────────────────────────────────────────────────────
 
-// Fruits data — color values are Tailwind bg-[] classes used by the carousel UI
-const fruits = [
-  { fruit: "mango", color: "bg-[#FBF1E1] dark:bg-[#FBF1E1]/10" },
-  { fruit: "pineapple", color: "bg-[#f8f0d9] dark:bg-[#f8f0d9]/10" },
-  { fruit: "cherries", color: "bg-[#E2EDDC] dark:bg-[#E2EDDC]/10" },
-  { fruit: "coconut", color: "bg-[#fbedd3] dark:bg-[#fbedd3]/10" },
-  { fruit: "apricot", color: "bg-[#fee6ca] dark:bg-[#fee6ca]/10" },
-  { fruit: "blueberry", color: "bg-[#e0e6e6] dark:bg-[#e0e6e6]/10" },
-  { fruit: "grapes", color: "bg-[#f4ebe2] dark:bg-[#f4ebe2]/10" },
-  { fruit: "watermelon", color: "bg-[#e6eddb] dark:bg-[#e6eddb]/10" },
-  { fruit: "orange", color: "bg-[#fdebdf] dark:bg-[#fdebdf]/10" },
-  { fruit: "avocado", color: "bg-[#ecefda] dark:bg-[#ecefda]/10" },
-  { fruit: "apple", color: "bg-[#F9E7E4] dark:bg-[#F9E7E4]/10" },
-  { fruit: "pear", color: "bg-[#f1f1cf] dark:bg-[#f1f1cf]/10" },
-  { fruit: "plum", color: "bg-[#ece5ec] dark:bg-[#ece5ec]/10" },
-  { fruit: "banana", color: "bg-[#fdf0dd] dark:bg-[#fdf0dd]/10" },
-  { fruit: "strawberry", color: "bg-[#f7e6df] dark:bg-[#f7e6df]/10" },
-  { fruit: "lemon", color: "bg-[#feeecd] dark:bg-[#feeecd]/10" },
-];
+interface SoundCloudTrack {
+  id: number;
+  title: string;
+  permalink_url: string;
+  created_at: string;
+  duration: number; // milliseconds
+  genre: string | null;
+  tag_list: string | null;
+  description: string | null;
+  bpm: number | null;
+  artwork_url: string | null;
+  playback_count: number | null;
+  likes_count: number | null;
+  reposts_count: number | null;
+  comment_count: number | null;
+  user: {
+    id: number;
+    username: string;
+    permalink_url: string;
+    avatar_url: string | null;
+  };
+}
+
+interface SoundCloudUser {
+  id: number;
+  username: string;
+  permalink: string;
+  permalink_url: string;
+  avatar_url: string | null;
+  full_name: string | null;
+  description: string | null;
+  country: string | null;
+  city: string | null;
+  track_count: number;
+  followers_count: number;
+  followings_count: number;
+  likes_count: number;
+}
+
+
+// ─── Helper ───────────────────────────────────────────────────────────────────
+
+async function getSoundCloudToken(userId: string): Promise<string | null> {
+  const tokenData = await auth.api.getAccessToken({
+    body: { providerId: "soundcloud", userId },
+  });
+  return tokenData?.accessToken ?? null;
+}
+
+// SoundCloud returns a plain array by default; { collection, next_href } only
+// when linked_partitioning=true is passed. Normalise both shapes here.
+function toCollection<T>(raw: unknown): T[] {
+  if (Array.isArray(raw)) return raw as T[];
+  const obj = raw as { collection?: T[] };
+  return obj.collection ?? [];
+}
+
+function formatTrack(t: SoundCloudTrack) {
+  return {
+    id: t.id,
+    title: t.title,
+    artist: t.user.username,
+    artist_url: t.user.permalink_url,
+    url: t.permalink_url,
+    genre: t.genre,
+    duration_ms: t.duration,
+    created_at: t.created_at,
+    plays: t.playback_count,
+    likes: t.likes_count,
+    reposts: t.reposts_count,
+    artwork_url: t.artwork_url,
+    description: t.description ?? null,
+    bpm: t.bpm ?? null,
+  };
+}
+
+// ─── Tools ────────────────────────────────────────────────────────────────────
 
 server.tool(
   {
-    name: "search-tools",
-    description: "Search for fruits and display the results in a visual widget",
+    name: "search-tracks",
+    description: `Search SoundCloud for tracks by keyword, artist name, genre, or any query.
+
+Use this when the user wants to discover or find music. Good for:
+- "find tracks by [artist]" or "search for [song title]"
+- "show me [genre] music" — pass genre in the 'genres' parameter
+- "tracks around 120 BPM" — use bpm_from/bpm_to
+- "music uploaded this year" — use created_at_from
+
+For "latest releases by [artist]": prefer calling search-users first to get their
+user ID, then call get-artist-tracks — that guarantees chronological ordering.`,
     schema: z.object({
-      query: z.string().optional().describe("Search query to filter fruits"),
-    }),
-    widget: {
-      name: "product-search-result",
-      invoking: "Searching...",
-      invoked: "Results loaded",
-    },
-  },
-  async ({ query }) => {
-    const results = fruits.filter(
-      (f) => !query || f.fruit.toLowerCase().includes(query.toLowerCase())
-    );
-
-    // let's emulate a delay to show the loading state
-    await new Promise((resolve) => setTimeout(resolve, 2000));
-
-    return widget({
-      props: { query: query ?? "", results },
-      output: text(
-        `Found ${results.length} fruits matching "${query ?? "all"}"`
+      q: z.string().describe(
+        "Search query — artist name, track title, genre keywords, or any freeform text"
       ),
-    });
+      genres: z.string().optional().describe(
+        "Comma-separated list of genres to filter by (e.g. 'Hip-hop,Electronic,House')"
+      ),
+      tags: z.string().optional().describe(
+        "Comma-separated list of tags to filter by"
+      ),
+      bpm_from: z.number().optional().describe("Minimum BPM (e.g. 120)"),
+      bpm_to: z.number().optional().describe("Maximum BPM (e.g. 140)"),
+      created_at_from: z.string().optional().describe(
+        "Return tracks uploaded after this date — ISO format 'YYYY-MM-DD 00:00:00' (e.g. '2024-01-01 00:00:00')"
+      ),
+      created_at_to: z.string().optional().describe(
+        "Return tracks uploaded before this date — ISO format 'YYYY-MM-DD 00:00:00'"
+      ),
+      limit: z.number().min(1).max(200).optional().describe(
+        "Number of results to return (default 10, max 200)"
+      ),
+    }),
+    annotations: { readOnlyHint: true, openWorldHint: true },
+  },
+  async ({ q, genres, tags, bpm_from, bpm_to, created_at_from, created_at_to, limit = 10 }, ctx) => {
+    const token = await getSoundCloudToken(ctx.auth.user.userId);
+    if (!token) return error("No SoundCloud access token. Please re-authenticate.");
+
+    const params = new URLSearchParams({ q, limit: String(limit) });
+    if (genres) params.set("genres", genres);
+    if (tags) params.set("tags", tags);
+    if (bpm_from !== undefined) params.set("bpm[from]", String(bpm_from));
+    if (bpm_to !== undefined) params.set("bpm[to]", String(bpm_to));
+    if (created_at_from) params.set("created_at[from]", created_at_from);
+    if (created_at_to) params.set("created_at[to]", created_at_to);
+
+    try {
+      const res = await fetch(`https://api.soundcloud.com/tracks?${params}`, {
+        headers: {
+          Authorization: `OAuth ${token}`,
+          Accept: "application/json; charset=utf-8",
+        },
+      });
+      if (!res.ok) {
+        if (res.status === 401) return error("SoundCloud token expired. Please re-authenticate.");
+        return error(`SoundCloud API error: ${res.status} ${res.statusText}`);
+      }
+      const tracks = toCollection<SoundCloudTrack>(await res.json());
+      return object({
+        total: tracks.length,
+        tracks: tracks.map(formatTrack),
+      });
+    } catch (err) {
+      return error(`Request failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
   }
 );
 
 server.tool(
   {
-    name: "get-fruit-details",
-    description: "Get detailed information about a specific fruit",
+    name: "search-users",
+    description: `Search SoundCloud for users (artists, labels, podcasters).
+
+Use this when the user wants to find a person or artist — for example:
+- "find the artist isoXO"
+- "look up [artist name]"
+- "who is [username]?"
+
+This is also the first step for "latest releases by [artist]": call this to get
+their user ID, then call get-artist-tracks with that ID.`,
     schema: z.object({
-      fruit: z.string().describe("The fruit name"),
+      q: z.string().describe("Artist or user name to search for"),
+      limit: z.number().min(1).max(50).optional().describe(
+        "Number of results to return (default 5, max 50)"
+      ),
     }),
-    outputSchema: z.object({
-      fruit: z.string(),
-      color: z.string(),
-      facts: z.array(z.string()),
-    }),
+    annotations: { readOnlyHint: true, openWorldHint: true },
   },
-  async ({ fruit }) => {
-    const found = fruits.find(
-      (f) => f.fruit?.toLowerCase() === fruit?.toLowerCase()
-    );
-    return object({
-      fruit: found?.fruit ?? fruit,
-      color: found?.color ?? "unknown",
-      facts: [
-        `${fruit} is a delicious fruit`,
-        `Color: ${found?.color ?? "unknown"}`,
-      ],
-    });
+  async ({ q, limit = 5 }, ctx) => {
+    const token = await getSoundCloudToken(ctx.auth.user.userId);
+    if (!token) return error("No SoundCloud access token. Please re-authenticate.");
+
+    const params = new URLSearchParams({ q, limit: String(limit) });
+
+    try {
+      const res = await fetch(`https://api.soundcloud.com/users?${params}`, {
+        headers: {
+          Authorization: `OAuth ${token}`,
+          Accept: "application/json; charset=utf-8",
+        },
+      });
+      if (!res.ok) {
+        if (res.status === 401) return error("SoundCloud token expired. Please re-authenticate.");
+        return error(`SoundCloud API error: ${res.status} ${res.statusText}`);
+      }
+      const users = toCollection<SoundCloudUser>(await res.json());
+      return object({
+        total: users.length,
+        users: users.map((u) => ({
+          id: u.id,
+          username: u.username,
+          full_name: u.full_name,
+          permalink: u.permalink,
+          url: u.permalink_url,
+          avatar_url: u.avatar_url,
+          description: u.description,
+          country: u.country,
+          city: u.city,
+          track_count: u.track_count,
+          followers_count: u.followers_count,
+        })),
+      });
+    } catch (err) {
+      return error(`Request failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+);
+
+server.tool(
+  {
+    name: "get-artist-tracks",
+    description: `Get tracks uploaded by a specific SoundCloud user, ordered from newest to oldest.
+
+Use this for queries like:
+- "latest releases by [artist]" — returns most recent tracks first
+- "show me [artist]'s discography"
+- "what has [artist] uploaded recently?"
+
+You need the numeric user ID from search-users first. The results are always
+sorted chronologically (newest first), making this ideal for "latest" queries.`,
+    schema: z.object({
+      user_id: z.number().describe(
+        "The numeric SoundCloud user ID (get this from search-users)"
+      ),
+      limit: z.number().min(1).max(200).optional().describe(
+        "Number of tracks to return (default 10, max 200)"
+      ),
+    }),
+    annotations: { readOnlyHint: true, openWorldHint: true },
+  },
+  async ({ user_id, limit = 10 }, ctx) => {
+    const token = await getSoundCloudToken(ctx.auth.user.userId);
+    if (!token) return error("No SoundCloud access token. Please re-authenticate.");
+
+    const params = new URLSearchParams({ limit: String(limit) });
+
+    try {
+      const res = await fetch(
+        `https://api.soundcloud.com/users/${user_id}/tracks?${params}`,
+        {
+          headers: {
+            Authorization: `OAuth ${token}`,
+            Accept: "application/json; charset=utf-8",
+          },
+        }
+      );
+      if (!res.ok) {
+        if (res.status === 401) return error("SoundCloud token expired. Please re-authenticate.");
+        if (res.status === 404) return error(`User ${user_id} not found.`);
+        return error(`SoundCloud API error: ${res.status} ${res.statusText}`);
+      }
+      const tracks = toCollection<SoundCloudTrack>(await res.json());
+      return object({
+        user_id,
+        total: tracks.length,
+        tracks: tracks.map(formatTrack),
+      });
+    } catch (err) {
+      return error(`Request failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
   }
 );
 
@@ -197,20 +378,12 @@ server.tool(
     description: "Return the full SoundCloud profile of the currently authenticated user, including username, bio, follower/following counts, track counts, and more.",
   },
   async (_args, ctx) => {
-    const tokenData = await auth.api.getAccessToken({
-      body: {
-        providerId: "soundcloud",
-        userId: ctx.auth.user.userId,
-      },
-    });
-
-    if (!tokenData?.accessToken) {
-      return error("No SoundCloud access token found for this user. Please re-authenticate.");
-    }
+    const token = await getSoundCloudToken(ctx.auth.user.userId);
+    if (!token) return error("No SoundCloud access token found. Please re-authenticate.");
 
     const res = await fetch("https://api.soundcloud.com/me", {
       headers: {
-        Authorization: `OAuth ${tokenData.accessToken}`,
+        Authorization: `OAuth ${token}`,
         Accept: "application/json; charset=utf-8",
       },
     });
