@@ -120,6 +120,25 @@ interface SoundCloudUser {
   likes_count: number;
 }
 
+interface SoundCloudPlaylist {
+  id: number;
+  title: string;
+  permalink_url: string;
+  created_at: string;
+  duration: number;
+  track_count: number;
+  artwork_url: string | null;
+  description: string | null;
+  likes_count: number | null;
+  reposts_count: number | null;
+  user: {
+    id: number;
+    username: string;
+    permalink_url: string;
+    avatar_url: string | null;
+  };
+}
+
 
 // ─── Helper ───────────────────────────────────────────────────────────────────
 
@@ -140,20 +159,29 @@ function toCollection<T>(raw: unknown): T[] {
 
 function formatTrack(t: SoundCloudTrack) {
   return {
+    kind: "track" as const,
     id: t.id,
     title: t.title,
-    artist: t.user.username,
-    artist_url: t.user.permalink_url,
+    creator: t.user.username,
+    creator_url: t.user.permalink_url,
     url: t.permalink_url,
-    genre: t.genre,
-    duration_ms: t.duration,
-    created_at: t.created_at,
+    artwork_url: t.artwork_url,
     plays: t.playback_count,
     likes: t.likes_count,
-    reposts: t.reposts_count,
-    artwork_url: t.artwork_url,
-    description: t.description ?? null,
-    bpm: t.bpm ?? null,
+  };
+}
+
+function formatPlaylist(p: SoundCloudPlaylist) {
+  return {
+    kind: "playlist" as const,
+    id: p.id,
+    title: p.title,
+    creator: p.user.username,
+    creator_url: p.user.permalink_url,
+    url: p.permalink_url,
+    artwork_url: p.artwork_url,
+    track_count: p.track_count,
+    likes: p.likes_count,
   };
 }
 
@@ -161,71 +189,106 @@ function formatTrack(t: SoundCloudTrack) {
 
 server.tool(
   {
-    name: "search-tracks",
-    description: `Search SoundCloud for tracks by keyword, artist name, genre, or any query.
+    name: "search",
+    description: `Search SoundCloud for tracks, playlists, or both.
 
-Use this when the user wants to discover or find music. Good for:
-- "find tracks by [artist]" or "search for [song title]"
-- "show me [genre] music" — pass genre in the 'genres' parameter
-- "tracks around 120 BPM" — use bpm_from/bpm_to
-- "music uploaded this year" — use created_at_from
+Use when the user wants to discover or find music:
+- "find [genre] music" or "search for [keyword]" → kind: "all" (default)
+- "show me [artist] tracks" → kind: "tracks"
+- "find playlists about [topic]" → kind: "playlists"
+- "show me [genre] music" — pass genre in the 'genres' parameter (tracks only)
+- "tracks around 120 BPM" — use bpm_from/bpm_to (tracks only)
+- "music uploaded this year" — use created_at_from (tracks only)
 
-For "latest releases by [artist]": prefer calling search-users first to get their
-user ID, then call get-artist-tracks — that guarantees chronological ordering.`,
+For "latest releases by [artist]": prefer search-users to get their ID, then
+get-artist-tracks — that guarantees chronological ordering.`,
     schema: z.object({
       q: z.string().describe(
-        "Search query — artist name, track title, genre keywords, or any freeform text"
+        "Search query — artist name, track/playlist title, genre keywords, or any freeform text"
+      ),
+      kind: z.enum(["tracks", "playlists", "all"]).optional().describe(
+        "What to search for: 'tracks', 'playlists', or 'all' (default). When 'all', limit applies per type."
       ),
       genres: z.string().optional().describe(
-        "Comma-separated list of genres to filter by (e.g. 'Hip-hop,Electronic,House')"
+        "Comma-separated genres to filter by — tracks only (e.g. 'Hip-hop,Electronic,House')"
       ),
       tags: z.string().optional().describe(
-        "Comma-separated list of tags to filter by"
+        "Comma-separated tags to filter by — tracks only"
       ),
-      bpm_from: z.number().optional().describe("Minimum BPM (e.g. 120)"),
-      bpm_to: z.number().optional().describe("Maximum BPM (e.g. 140)"),
+      bpm_from: z.number().optional().describe("Minimum BPM — tracks only"),
+      bpm_to: z.number().optional().describe("Maximum BPM — tracks only"),
       created_at_from: z.string().optional().describe(
-        "Return tracks uploaded after this date — ISO format 'YYYY-MM-DD 00:00:00' (e.g. '2024-01-01 00:00:00')"
+        "Tracks uploaded after this date — ISO format 'YYYY-MM-DD 00:00:00' (tracks only)"
       ),
       created_at_to: z.string().optional().describe(
-        "Return tracks uploaded before this date — ISO format 'YYYY-MM-DD 00:00:00'"
+        "Tracks uploaded before this date — ISO format 'YYYY-MM-DD 00:00:00' (tracks only)"
       ),
-      limit: z.number().min(1).max(200).optional().describe(
-        "Number of results to return (default 10, max 200)"
+      limit: z.number().min(1).max(50).optional().describe(
+        "Results per type (default 5). For kind='all', up to limit × 2 total items are returned."
       ),
     }),
     annotations: { readOnlyHint: true, openWorldHint: true },
+    widget: {
+      name: "search-results",
+      invoking: "Searching SoundCloud...",
+      invoked: "Results ready",
+    },
   },
-  async ({ q, genres, tags, bpm_from, bpm_to, created_at_from, created_at_to, limit = 10 }, ctx) => {
+  async ({ q, kind = "all", genres, tags, bpm_from, bpm_to, created_at_from, created_at_to, limit = 5 }, ctx) => {
     const token = await getSoundCloudToken(ctx.auth.user.userId);
     if (!token) return error("No SoundCloud access token. Please re-authenticate.");
 
-    const params = new URLSearchParams({ q, limit: String(limit) });
-    if (genres) params.set("genres", genres);
-    if (tags) params.set("tags", tags);
-    if (bpm_from !== undefined) params.set("bpm[from]", String(bpm_from));
-    if (bpm_to !== undefined) params.set("bpm[to]", String(bpm_to));
-    if (created_at_from) params.set("created_at[from]", created_at_from);
-    if (created_at_to) params.set("created_at[to]", created_at_to);
+    const headers = {
+      Authorization: `OAuth ${token}`,
+      Accept: "application/json; charset=utf-8",
+    };
+
+    const fetchTracks = async () => {
+      const params = new URLSearchParams({ q, limit: String(limit) });
+      if (genres) params.set("genres", genres);
+      if (tags) params.set("tags", tags);
+      if (bpm_from !== undefined) params.set("bpm[from]", String(bpm_from));
+      if (bpm_to !== undefined) params.set("bpm[to]", String(bpm_to));
+      if (created_at_from) params.set("created_at[from]", created_at_from);
+      if (created_at_to) params.set("created_at[to]", created_at_to);
+      const res = await fetch(`https://api.soundcloud.com/tracks?${params}`, { headers });
+      if (!res.ok) throw new Error(`${res.status}: ${res.statusText}`);
+      return toCollection<SoundCloudTrack>(await res.json()).map(formatTrack);
+    };
+
+    const fetchPlaylists = async () => {
+      const params = new URLSearchParams({ q, limit: String(limit) });
+      const res = await fetch(`https://api.soundcloud.com/playlists?${params}`, { headers });
+      if (!res.ok) throw new Error(`${res.status}: ${res.statusText}`);
+      return toCollection<SoundCloudPlaylist>(await res.json()).map(formatPlaylist);
+    };
 
     try {
-      const res = await fetch(`https://api.soundcloud.com/tracks?${params}`, {
-        headers: {
-          Authorization: `OAuth ${token}`,
-          Accept: "application/json; charset=utf-8",
-        },
-      });
-      if (!res.ok) {
-        if (res.status === 401) return error("SoundCloud token expired. Please re-authenticate.");
-        return error(`SoundCloud API error: ${res.status} ${res.statusText}`);
+      let items: Array<ReturnType<typeof formatTrack> | ReturnType<typeof formatPlaylist>>;
+
+      if (kind === "tracks") {
+        items = await fetchTracks();
+      } else if (kind === "playlists") {
+        items = await fetchPlaylists();
+      } else {
+        const [tracks, playlists] = await Promise.all([fetchTracks(), fetchPlaylists()]);
+        items = [...tracks, ...playlists];
       }
-      const tracks = toCollection<SoundCloudTrack>(await res.json());
-      return object({
-        total: tracks.length,
-        tracks: tracks.map(formatTrack),
+
+      const summary = items.map(item =>
+        item.kind === "track"
+          ? `• [Track] "${item.title}" by ${item.creator}`
+          : `• [Playlist] "${item.title}" by ${item.creator} (${item.track_count} tracks)`
+      ).join("\n");
+
+      return widget({
+        props: { items },
+        output: text(`Found ${items.length} result(s) for "${q}":\n${summary}`),
       });
     } catch (err) {
-      return error(`Request failed: ${err instanceof Error ? err.message : String(err)}`);
+      const msg = err instanceof Error ? err.message : String(err);
+      if (msg.startsWith("401")) return error("SoundCloud token expired. Please re-authenticate.");
+      return error(`Request failed: ${msg}`);
     }
   }
 );
@@ -312,7 +375,7 @@ sorted chronologically (newest first), making this ideal for "latest" queries.`,
     }),
     annotations: { readOnlyHint: true, openWorldHint: true },
     widget: {
-      name: "artist-tracks",
+      name: "search-results",
       invoking: "Loading tracks...",
       invoked: "Tracks ready",
     },
@@ -341,7 +404,7 @@ sorted chronologically (newest first), making this ideal for "latest" queries.`,
       const tracks = toCollection<SoundCloudTrack>(await res.json());
       return widget({
         props: {
-          tracks: tracks.slice(0, 5).map(formatTrack),
+          items: tracks.slice(0, limit).map(formatTrack),
         },
         output: text(`Found ${tracks.length} track(s) by user ${user_id}.`),
       });

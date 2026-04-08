@@ -11,28 +11,43 @@ import { z } from "zod";
 
 // ─── Schema ──────────────────────────────────────────────────────────────────
 
-const trackSchema = z.object({
+const trackItemSchema = z.object({
+  kind: z.literal("track"),
   id: z.number(),
   title: z.string(),
-  artist: z.string(),
+  creator: z.string(),
+  creator_url: z.string(),
   url: z.string(),
   artwork_url: z.string().nullable(),
   plays: z.number().nullable(),
   likes: z.number().nullable(),
 });
 
+const playlistItemSchema = z.object({
+  kind: z.literal("playlist"),
+  id: z.number(),
+  title: z.string(),
+  creator: z.string(),
+  creator_url: z.string(),
+  url: z.string(),
+  artwork_url: z.string().nullable(),
+  track_count: z.number(),
+  likes: z.number().nullable(),
+});
+
 const propsSchema = z.object({
-  tracks: z.array(trackSchema),
+  items: z.array(z.discriminatedUnion("kind", [trackItemSchema, playlistItemSchema])),
 });
 
 export const widgetMetadata: WidgetMetadata = {
-  description: "Spotify-style SoundCloud track list with preview playback",
+  description: "SoundCloud search results — tracks and playlists with preview playback",
   props: propsSchema,
   exposeAsTool: false,
 };
 
 type Props = z.infer<typeof propsSchema>;
-type Track = z.infer<typeof trackSchema>;
+type TrackItem = z.infer<typeof trackItemSchema>;
+type PlaylistItem = z.infer<typeof playlistItemSchema>;
 
 // ─── Design tokens ────────────────────────────────────────────────────────────
 
@@ -58,18 +73,39 @@ function MusicNotePlaceholder() {
   return (
     <div
       style={{
-        width: 52,
-        height: 52,
-        borderRadius: 8,
-        background: `linear-gradient(135deg, #ff5500 0%, #cc3a00 100%)`,
+        width: 48,
+        height: 48,
+        borderRadius: 4,
+        background: "linear-gradient(135deg, #ff5500 0%, #cc3a00 100%)",
         display: "flex",
         alignItems: "center",
         justifyContent: "center",
         flexShrink: 0,
       }}
     >
-      <svg width="22" height="22" viewBox="0 0 24 24" fill="rgba(255,255,255,0.85)">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="rgba(255,255,255,0.85)">
         <path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z" />
+      </svg>
+    </div>
+  );
+}
+
+function PlaylistPlaceholder() {
+  return (
+    <div
+      style={{
+        width: 48,
+        height: 48,
+        borderRadius: 4,
+        background: "linear-gradient(135deg, #222 0%, #333 100%)",
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        flexShrink: 0,
+      }}
+    >
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="rgba(255,255,255,0.45)">
+        <path d="M15 6H3v2h12V6zm0 4H3v2h12v-2zM3 16h8v-2H3v2zM17 6v8.18c-.31-.11-.65-.18-1-.18-1.66 0-3 1.34-3 3s1.34 3 3 3 3-1.34 3-3V8h3V6h-5z" />
       </svg>
     </div>
   );
@@ -87,10 +123,7 @@ function SkeletonRow({ isLast }: { isLast: boolean }) {
       }}
     >
       <div style={{ display: "flex", gap: 12, alignItems: "center" }}>
-        <div
-          className="skeleton-box"
-          style={{ width: 48, height: 48, borderRadius: 4, flexShrink: 0 }}
-        />
+        <div className="skeleton-box" style={{ width: 48, height: 48, borderRadius: 4, flexShrink: 0 }} />
         <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: 8 }}>
           <div style={{ width: "40%" }}>
             <ShimmerText as="div" className="">&nbsp;</ShimmerText>
@@ -111,9 +144,10 @@ function SkeletonRow({ isLast }: { isLast: boolean }) {
   );
 }
 
+// ─── Track Row ────────────────────────────────────────────────────────────────
+
 interface TrackRowProps {
-  track: Track;
-  index: number;
+  track: TrackItem;
   isLast: boolean;
   isSaved: boolean;
   isLoadingPreview: boolean;
@@ -122,16 +156,7 @@ interface TrackRowProps {
   onSave: (id: number) => void;
 }
 
-function TrackRow({
-  track,
-  index,
-  isLast,
-  isSaved,
-  isLoadingPreview,
-  isPlaying,
-  onPreview,
-  onSave,
-}: TrackRowProps) {
+function TrackRow({ track, isLast, isSaved, isLoadingPreview, isPlaying, onPreview, onSave }: TrackRowProps) {
   const [hovered, setHovered] = useState(false);
 
   return (
@@ -150,7 +175,6 @@ function TrackRow({
       }}
     >
       <div style={{ display: "flex", gap: 12, alignItems: "center" }}>
-        {/* Album art */}
         {track.artwork_url ? (
           <Image
             src={track.artwork_url}
@@ -169,16 +193,7 @@ function TrackRow({
           <MusicNotePlaceholder />
         )}
 
-        {/* Title + artist */}
-        <div
-          style={{
-            flex: 1,
-            minWidth: 0,
-            display: "flex",
-            flexDirection: "column",
-            gap: 4,
-          }}
-        >
+        <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 4 }}>
           <div
             style={{
               fontSize: 15,
@@ -203,7 +218,7 @@ function TrackRow({
               lineHeight: 1.2,
             }}
           >
-            {track.artist}
+            {track.creator}
             {track.plays ? (
               <span style={{ marginLeft: 4, opacity: 0.8 }}>• {formatCount(track.plays)} plays</span>
             ) : null}
@@ -212,7 +227,6 @@ function TrackRow({
       </div>
 
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-        {/* Preview / Stop pill */}
         <button
           onClick={() => onPreview(track.id)}
           disabled={isLoadingPreview}
@@ -242,7 +256,6 @@ function TrackRow({
           {isPlaying ? "Stop" : "Preview"}
         </button>
 
-        {/* Save / heart + Play */}
         <div style={{ display: "flex", alignItems: "center", gap: 16 }}>
           <button
             onClick={() => onSave(track.id)}
@@ -298,13 +311,185 @@ function TrackRow({
   );
 }
 
+// ─── Playlist Row ─────────────────────────────────────────────────────────────
+
+interface PlaylistRowProps {
+  playlist: PlaylistItem;
+  isLast: boolean;
+  isSaved: boolean;
+  onSave: (id: number) => void;
+}
+
+function PlaylistRow({ playlist, isLast, isSaved, onSave }: PlaylistRowProps) {
+  const [hovered, setHovered] = useState(false);
+
+  return (
+    <div
+      onMouseEnter={() => setHovered(true)}
+      onMouseLeave={() => setHovered(false)}
+      style={{
+        display: "flex",
+        flexDirection: "column",
+        gap: 12,
+        padding: "16px",
+        borderBottom: isLast ? "none" : `1px solid ${BORDER}`,
+        backgroundColor: hovered ? SURFACE : "transparent",
+        transition: "background-color 0.2s ease",
+        cursor: "default",
+      }}
+    >
+      <div style={{ display: "flex", gap: 12, alignItems: "center" }}>
+        <div style={{ position: "relative", flexShrink: 0 }}>
+          {playlist.artwork_url ? (
+            <Image
+              src={playlist.artwork_url}
+              alt={playlist.title}
+              style={{
+                width: 48,
+                height: 48,
+                borderRadius: 4,
+                objectFit: "cover",
+                display: "block",
+                boxShadow: "0 4px 12px rgba(0,0,0,0.5)",
+              }}
+            />
+          ) : (
+            <PlaylistPlaceholder />
+          )}
+          {/* playlist badge overlay */}
+          <div
+            style={{
+              position: "absolute",
+              bottom: -3,
+              right: -3,
+              width: 16,
+              height: 16,
+              borderRadius: 3,
+              backgroundColor: BG,
+              border: `1px solid ${BORDER}`,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+            }}
+          >
+            <svg width="9" height="9" viewBox="0 0 24 24" fill={TEXT_SECONDARY}>
+              <path d="M15 6H3v2h12V6zm0 4H3v2h12v-2zM3 16h8v-2H3v2zM17 6v8.18c-.31-.11-.65-.18-1-.18-1.66 0-3 1.34-3 3s1.34 3 3 3 3-1.34 3-3V8h3V6h-5z" />
+            </svg>
+          </div>
+        </div>
+
+        <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 4 }}>
+          <div
+            style={{
+              fontSize: 15,
+              fontWeight: 600,
+              color: TEXT_PRIMARY,
+              whiteSpace: "nowrap",
+              overflow: "hidden",
+              textOverflow: "ellipsis",
+              lineHeight: 1.2,
+            }}
+          >
+            {playlist.title}
+          </div>
+          <div
+            style={{
+              fontSize: 13,
+              color: TEXT_SECONDARY,
+              whiteSpace: "nowrap",
+              overflow: "hidden",
+              textOverflow: "ellipsis",
+              lineHeight: 1.2,
+            }}
+          >
+            {playlist.creator} · {playlist.track_count} tracks
+          </div>
+        </div>
+      </div>
+
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: 5,
+            padding: "5px 11px",
+            borderRadius: 999,
+            border: `1px solid ${BORDER}`,
+            color: TEXT_SECONDARY,
+            fontSize: 10,
+            fontWeight: 700,
+            letterSpacing: "0.07em",
+            textTransform: "uppercase",
+          }}
+        >
+          <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor">
+            <path d="M15 6H3v2h12V6zm0 4H3v2h12v-2zM3 16h8v-2H3v2zM17 6v8.18c-.31-.11-.65-.18-1-.18-1.66 0-3 1.34-3 3s1.34 3 3 3 3-1.34 3-3V8h3V6h-5z" />
+          </svg>
+          Playlist
+        </div>
+
+        <div style={{ display: "flex", alignItems: "center", gap: 16 }}>
+          <button
+            onClick={() => onSave(playlist.id)}
+            style={{
+              background: "none",
+              border: "none",
+              cursor: "pointer",
+              color: isSaved ? ORANGE : TEXT_SECONDARY,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              transition: "transform 0.1s, color 0.2s",
+              transform: hovered ? "scale(1.05)" : "scale(1)",
+            }}
+            aria-label={isSaved ? "Remove from library" : "Save to library"}
+          >
+            {isSaved ? (
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor">
+                <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z" />
+              </svg>
+            ) : (
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z" />
+              </svg>
+            )}
+          </button>
+
+          <button
+            onClick={() => window.open(playlist.url, "_blank")}
+            style={{
+              width: 36,
+              height: 36,
+              borderRadius: "50%",
+              backgroundColor: TEXT_PRIMARY,
+              color: BG,
+              border: "none",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              cursor: "pointer",
+              transition: "transform 0.1s, background-color 0.2s",
+              transform: hovered ? "scale(1.05)" : "scale(1)",
+            }}
+            aria-label="Open playlist on SoundCloud"
+          >
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor">
+              <path d="M19 19H5V5h7V3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7h-2v7zM14 3v2h3.59l-9.83 9.83 1.41 1.41L19 6.41V10h2V3h-7z" />
+            </svg>
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 // ─── Main widget ──────────────────────────────────────────────────────────────
 
-export default function ArtistTracksWidget() {
+export default function SearchResultsWidget() {
   const { props, isPending } = useWidget<Props>();
   const { callToolAsync } = useCallTool("play-track");
 
-  // Cache of fetched preview URLs so repeat clicks don't re-fetch
   const previewUrlCache = useRef<Record<number, string>>({});
   const audioRef = useRef<HTMLAudioElement | null>(null);
 
@@ -312,7 +497,6 @@ export default function ArtistTracksWidget() {
   const [loadingId, setLoadingId] = useState<number | null>(null);
   const [savedIds, setSavedIds] = useState<Set<number>>(new Set());
 
-  // Clean up audio on unmount
   useEffect(() => {
     return () => {
       audioRef.current?.pause();
@@ -338,20 +522,15 @@ export default function ArtistTracksWidget() {
   };
 
   const handlePreview = async (trackId: number) => {
-    // Clicking the currently playing track stops it
     if (playingId === trackId) {
       stopAudio();
       return;
     }
-
-    // Use cached URL if available
     const cached = previewUrlCache.current[trackId];
     if (cached) {
       playUrl(trackId, cached);
       return;
     }
-
-    // Fetch preview URL from the server tool
     setLoadingId(trackId);
     try {
       const result = await callToolAsync({ track_id: trackId });
@@ -367,16 +546,16 @@ export default function ArtistTracksWidget() {
     }
   };
 
-  const handleSave = (trackId: number) => {
+  const handleSave = (id: number) => {
     setSavedIds((prev) => {
       const next = new Set(prev);
-      if (next.has(trackId)) next.delete(trackId);
-      else next.add(trackId);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
       return next;
     });
   };
 
-  const skeletonCount = 3;
+  const skeletonCount = 4;
 
   return (
     <McpUseProvider autoSize>
@@ -407,24 +586,37 @@ export default function ArtistTracksWidget() {
           fontFamily: "'Figtree', -apple-system, BlinkMacSystemFont, sans-serif",
         }}
       >
-        {/* Track rows */}
         {isPending
           ? Array.from({ length: skeletonCount }, (_, i) => (
               <SkeletonRow key={i} isLast={i === skeletonCount - 1} />
             ))
-          : props.tracks.map((track, index) => (
-              <TrackRow
-                key={track.id}
-                track={track}
-                index={index}
-                isLast={index === props.tracks.length - 1}
-                isSaved={savedIds.has(track.id)}
-                isLoadingPreview={loadingId === track.id}
-                isPlaying={playingId === track.id}
-                onPreview={handlePreview}
-                onSave={handleSave}
-              />
-            ))}
+          : props.items.map((item, index) => {
+              const isLast = index === props.items.length - 1;
+              if (item.kind === "track") {
+                return (
+                  <TrackRow
+                    key={`track-${item.id}`}
+                    track={item}
+                    isLast={isLast}
+                    isSaved={savedIds.has(item.id)}
+                    isLoadingPreview={loadingId === item.id}
+                    isPlaying={playingId === item.id}
+                    onPreview={handlePreview}
+                    onSave={handleSave}
+                  />
+                );
+              } else {
+                return (
+                  <PlaylistRow
+                    key={`playlist-${item.id}`}
+                    playlist={item}
+                    isLast={isLast}
+                    isSaved={savedIds.has(item.id)}
+                    onSave={handleSave}
+                  />
+                );
+              }
+            })}
       </div>
     </McpUseProvider>
   );
