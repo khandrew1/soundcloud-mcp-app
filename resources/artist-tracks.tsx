@@ -6,8 +6,6 @@ import {
   Image,
   type WidgetMetadata,
 } from "mcp-use/react";
-import { Button } from "@openai/apps-sdk-ui/components/Button";
-import { Heart, HeartFilled, PlayCircleFilled } from "@openai/apps-sdk-ui/components/Icon";
 import { ShimmerText } from "@openai/apps-sdk-ui/components/ShimmerText";
 import { z } from "zod";
 
@@ -82,29 +80,32 @@ function SkeletonRow({ isLast }: { isLast: boolean }) {
     <div
       style={{
         display: "flex",
-        alignItems: "center",
+        flexDirection: "column",
         gap: 12,
-        padding: "12px 16px",
+        padding: "16px",
         borderBottom: isLast ? "none" : `1px solid ${BORDER}`,
       }}
     >
-      <div className="skeleton-box" style={{ width: 16, flexShrink: 0 }} />
-      <div
-        className="skeleton-box"
-        style={{ width: 52, height: 52, borderRadius: 8, flexShrink: 0 }}
-      />
-      <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: 7 }}>
-        <div style={{ width: "58%" }}>
-          <ShimmerText as="div" className="">&nbsp;</ShimmerText>
-        </div>
-        <div style={{ width: "38%" }}>
-          <ShimmerText as="div" className="">&nbsp;</ShimmerText>
+      <div style={{ display: "flex", gap: 12, alignItems: "center" }}>
+        <div
+          className="skeleton-box"
+          style={{ width: 48, height: 48, borderRadius: 4, flexShrink: 0 }}
+        />
+        <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: 8 }}>
+          <div style={{ width: "40%" }}>
+            <ShimmerText as="div" className="">&nbsp;</ShimmerText>
+          </div>
+          <div style={{ width: "25%" }}>
+            <ShimmerText as="div" className="">&nbsp;</ShimmerText>
+          </div>
         </div>
       </div>
-      <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
-        <div className="skeleton-box" style={{ width: 74, height: 26, borderRadius: 99 }} />
-        <div className="skeleton-box" style={{ width: 28, height: 28, borderRadius: "50%" }} />
-        <div className="skeleton-box" style={{ width: 28, height: 28, borderRadius: "50%" }} />
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+        <div className="skeleton-box" style={{ width: 80, height: 32, borderRadius: 99 }} />
+        <div style={{ display: "flex", gap: 12, alignItems: "center" }}>
+          <div className="skeleton-box" style={{ width: 24, height: 24, borderRadius: "50%" }} />
+          <div className="skeleton-box" style={{ width: 32, height: 32, borderRadius: "50%" }} />
+        </div>
       </div>
     </div>
   );
@@ -132,7 +133,6 @@ function TrackRow({
   onSave,
 }: TrackRowProps) {
   const [hovered, setHovered] = useState(false);
-  const playCount = formatCount(track.plays);
 
   return (
     <div
@@ -140,133 +140,159 @@ function TrackRow({
       onMouseLeave={() => setHovered(false)}
       style={{
         display: "flex",
-        alignItems: "center",
+        flexDirection: "column",
         gap: 12,
-        padding: "10px 16px",
+        padding: "16px",
         borderBottom: isLast ? "none" : `1px solid ${BORDER}`,
         backgroundColor: hovered ? SURFACE : "transparent",
-        transition: "background-color 0.12s ease",
+        transition: "background-color 0.2s ease",
         cursor: "default",
       }}
     >
-      {/* Track number */}
-      <div
-        style={{
-          width: 16,
-          textAlign: "right",
-          fontSize: 11,
-          color: isPlaying ? ORANGE : TEXT_SECONDARY,
-          flexShrink: 0,
-          fontVariantNumeric: "tabular-nums",
-          transition: "color 0.15s",
-        }}
-      >
-        {isPlaying ? "▶" : index + 1}
-      </div>
+      <div style={{ display: "flex", gap: 12, alignItems: "center" }}>
+        {/* Album art */}
+        {track.artwork_url ? (
+          <Image
+            src={track.artwork_url}
+            alt={track.title}
+            style={{
+              width: 48,
+              height: 48,
+              borderRadius: 4,
+              objectFit: "cover",
+              flexShrink: 0,
+              display: "block",
+              boxShadow: "0 4px 12px rgba(0,0,0,0.5)",
+            }}
+          />
+        ) : (
+          <MusicNotePlaceholder />
+        )}
 
-      {/* Album art */}
-      {track.artwork_url ? (
-        <Image
-          src={track.artwork_url}
-          alt={track.title}
-          style={{
-            width: 52,
-            height: 52,
-            borderRadius: 8,
-            objectFit: "cover",
-            flexShrink: 0,
-            display: "block",
-            outline: isPlaying ? `2px solid ${ORANGE}` : "none",
-            outlineOffset: 1,
-            transition: "outline 0.15s",
-          }}
-        />
-      ) : (
-        <MusicNotePlaceholder />
-      )}
-
-      {/* Title + artist */}
-      <div
-        style={{
-          flex: 1,
-          minWidth: 0,
-          display: "flex",
-          flexDirection: "column",
-          gap: 3,
-        }}
-      >
+        {/* Title + artist */}
         <div
           style={{
-            fontSize: 13.5,
-            fontWeight: 500,
-            color: isPlaying ? ORANGE : TEXT_PRIMARY,
-            whiteSpace: "nowrap",
-            overflow: "hidden",
-            textOverflow: "ellipsis",
-            lineHeight: 1.3,
-            transition: "color 0.15s",
+            flex: 1,
+            minWidth: 0,
+            display: "flex",
+            flexDirection: "column",
+            gap: 4,
           }}
         >
-          {track.title}
-        </div>
-        <div
-          style={{
-            fontSize: 11.5,
-            color: TEXT_SECONDARY,
-            whiteSpace: "nowrap",
-            overflow: "hidden",
-            textOverflow: "ellipsis",
-            lineHeight: 1.3,
-          }}
-        >
-          {track.artist}
-          {playCount && (
-            <span style={{ marginLeft: 6, opacity: 0.7 }}>· {playCount} plays</span>
-          )}
+          <div
+            style={{
+              fontSize: 15,
+              fontWeight: 600,
+              color: isPlaying ? ORANGE : TEXT_PRIMARY,
+              whiteSpace: "nowrap",
+              overflow: "hidden",
+              textOverflow: "ellipsis",
+              lineHeight: 1.2,
+              transition: "color 0.2s",
+            }}
+          >
+            {track.title}
+          </div>
+          <div
+            style={{
+              fontSize: 13,
+              color: TEXT_SECONDARY,
+              whiteSpace: "nowrap",
+              overflow: "hidden",
+              textOverflow: "ellipsis",
+              lineHeight: 1.2,
+            }}
+          >
+            {track.artist}
+            {track.plays ? (
+              <span style={{ marginLeft: 4, opacity: 0.8 }}>• {formatCount(track.plays)} plays</span>
+            ) : null}
+          </div>
         </div>
       </div>
 
-      {/* Controls */}
-      <div style={{ display: "flex", alignItems: "center", gap: 2, flexShrink: 0 }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
         {/* Preview / Stop pill */}
-        <Button
-          variant={isPlaying ? "soft" : "outline"}
-          color={isPlaying ? "secondary" : "secondary"}
-          pill
-          size="2xs"
-          loading={isLoadingPreview}
+        <button
           onClick={() => onPreview(track.id)}
+          disabled={isLoadingPreview}
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: 6,
+            padding: "6px 14px",
+            borderRadius: 999,
+            border: `1px solid ${isPlaying ? ORANGE : TEXT_SECONDARY}`,
+            backgroundColor: "transparent",
+            color: isPlaying ? ORANGE : TEXT_PRIMARY,
+            fontSize: 12,
+            fontWeight: 600,
+            cursor: isLoadingPreview ? "wait" : "pointer",
+            transition: "all 0.2s",
+            opacity: isLoadingPreview ? 0.7 : 1,
+          }}
         >
-          {isPlaying ? "◼ Stop" : "Preview"}
-        </Button>
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
+            {isPlaying ? (
+              <path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z" />
+            ) : (
+              <path d="M8 5v14l11-7z" />
+            )}
+          </svg>
+          {isPlaying ? "Stop" : "Preview"}
+        </button>
 
-        {/* Save / heart */}
-        <Button
-          variant="ghost"
-          color="secondary"
-          uniform
-          size="sm"
-          onClick={() => onSave(track.id)}
-          aria-label={isSaved ? "Remove from library" : "Save to library"}
-        >
-          {isSaved ? (
-            <HeartFilled width={15} height={15} style={{ color: ORANGE }} />
-          ) : (
-            <Heart width={15} height={15} />
-          )}
-        </Button>
+        {/* Save / heart + Play */}
+        <div style={{ display: "flex", alignItems: "center", gap: 16 }}>
+          <button
+            onClick={() => onSave(track.id)}
+            style={{
+              background: "none",
+              border: "none",
+              cursor: "pointer",
+              color: isSaved ? ORANGE : TEXT_SECONDARY,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              transition: "transform 0.1s, color 0.2s",
+              transform: hovered ? "scale(1.05)" : "scale(1)",
+            }}
+            aria-label={isSaved ? "Remove from library" : "Save to library"}
+          >
+            {isSaved ? (
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor">
+                <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z" />
+              </svg>
+            ) : (
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z" />
+              </svg>
+            )}
+          </button>
 
-        {/* Play on SoundCloud */}
-        <Button
-          variant="ghost"
-          color="secondary"
-          uniform
-          size="sm"
-          onClick={() => window.open(track.url, "_blank")}
-          aria-label="Play on SoundCloud"
-        >
-          <PlayCircleFilled width={18} height={18} style={{ color: ORANGE }} />
-        </Button>
+          <button
+            onClick={() => window.open(track.url, "_blank")}
+            style={{
+              width: 36,
+              height: 36,
+              borderRadius: "50%",
+              backgroundColor: TEXT_PRIMARY,
+              color: BG,
+              border: "none",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              cursor: "pointer",
+              transition: "transform 0.1s, background-color 0.2s",
+              transform: hovered ? "scale(1.05)" : "scale(1)",
+            }}
+            aria-label="Play on SoundCloud"
+          >
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" style={{ marginLeft: 2 }}>
+              <path d="M8 5v14l11-7z" />
+            </svg>
+          </button>
+        </div>
       </div>
     </div>
   );
@@ -381,38 +407,6 @@ export default function ArtistTracksWidget() {
           fontFamily: "'Figtree', -apple-system, BlinkMacSystemFont, sans-serif",
         }}
       >
-        {/* Header */}
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: 8,
-            padding: "11px 16px 10px",
-            borderBottom: `1px solid ${BORDER}`,
-          }}
-        >
-          <svg width="18" height="12" viewBox="0 0 40 18" fill={ORANGE}>
-            <ellipse cx="2.5" cy="13" rx="2.5" ry="5" />
-            <ellipse cx="7" cy="10" rx="2.5" ry="8" />
-            <ellipse cx="11.5" cy="8" rx="2.5" ry="10" />
-            <ellipse cx="16" cy="9" rx="2.5" ry="9" />
-            <rect x="18" y="4" width="22" height="14" rx="7" />
-          </svg>
-          <span
-            style={{
-              fontSize: 11,
-              fontWeight: 600,
-              color: TEXT_SECONDARY,
-              letterSpacing: "0.07em",
-              textTransform: "uppercase",
-            }}
-          >
-            {isPending
-              ? "Loading…"
-              : `${props.tracks.length} Track${props.tracks.length !== 1 ? "s" : ""}`}
-          </span>
-        </div>
-
         {/* Track rows */}
         {isPending
           ? Array.from({ length: skeletonCount }, (_, i) => (
