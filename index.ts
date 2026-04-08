@@ -1,4 +1,4 @@
-import { MCPServer, object, error } from "mcp-use/server";
+import { MCPServer, object, error, widget, text } from "mcp-use/server";
 import { mcpAuthMcpUse } from "better-auth/plugins/mcp/client/adapters";
 import { oAuthDiscoveryMetadata } from "better-auth/plugins";
 import { z } from "zod";
@@ -306,13 +306,18 @@ sorted chronologically (newest first), making this ideal for "latest" queries.`,
       user_id: z.number().describe(
         "The numeric SoundCloud user ID (get this from search-users)"
       ),
-      limit: z.number().min(1).max(200).optional().describe(
-        "Number of tracks to return (default 10, max 200)"
+      limit: z.number().min(1).max(5).optional().describe(
+        "Number of tracks to return (default 5, max 5)"
       ),
     }),
     annotations: { readOnlyHint: true, openWorldHint: true },
+    widget: {
+      name: "artist-tracks",
+      invoking: "Loading tracks...",
+      invoked: "Tracks ready",
+    },
   },
-  async ({ user_id, limit = 10 }, ctx) => {
+  async ({ user_id, limit = 5 }, ctx) => {
     const token = await getSoundCloudToken(ctx.auth.user.userId);
     if (!token) return error("No SoundCloud access token. Please re-authenticate.");
 
@@ -334,11 +339,53 @@ sorted chronologically (newest first), making this ideal for "latest" queries.`,
         return error(`SoundCloud API error: ${res.status} ${res.statusText}`);
       }
       const tracks = toCollection<SoundCloudTrack>(await res.json());
-      return object({
-        user_id,
-        total: tracks.length,
-        tracks: tracks.map(formatTrack),
+      return widget({
+        props: {
+          tracks: tracks.slice(0, 5).map(formatTrack),
+        },
+        output: text(`Found ${tracks.length} track(s) by user ${user_id}.`),
       });
+    } catch (err) {
+      return error(`Request failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+);
+
+server.tool(
+  {
+    name: "play-track",
+    description: "Get a 30-second audio preview URL for a SoundCloud track by its numeric ID.",
+    schema: z.object({
+      track_id: z.number().describe("Numeric SoundCloud track ID"),
+    }),
+    annotations: { readOnlyHint: true },
+  },
+  async ({ track_id }, ctx) => {
+    const token = await getSoundCloudToken(ctx.auth.user.userId);
+    if (!token) return error("No SoundCloud access token. Please re-authenticate.");
+
+    const urn = `soundcloud:tracks:${track_id}`;
+    try {
+      // The /preview endpoint redirects to a binary audio stream on the CDN.
+      // fetch follows the redirect by default; res.url is the final CDN URL.
+      const res = await fetch(`https://api.soundcloud.com/tracks/${urn}/preview`, {
+        headers: { Authorization: `OAuth ${token}` },
+      });
+      if (!res.ok) {
+        if (res.status === 401) return error("SoundCloud token expired. Please re-authenticate.");
+        if (res.status === 404) return error("No preview available for this track.");
+        return error(`SoundCloud API error: ${res.status} ${res.statusText}`);
+      }
+      // If the endpoint returned JSON instead of audio, check for the URL field
+      const contentType = res.headers.get("content-type") ?? "";
+      if (contentType.includes("application/json")) {
+        const data = await res.json() as { preview_mp3_128_url?: string };
+        if (!data.preview_mp3_128_url) return error("No preview available for this track.");
+        return text(data.preview_mp3_128_url);
+      }
+      // Binary audio response — return the final CDN URL after redirect
+      if (!res.url) return error("No preview available for this track.");
+      return text(res.url);
     } catch (err) {
       return error(`Request failed: ${err instanceof Error ? err.message : String(err)}`);
     }
